@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "BenchmarkCase": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/RequestContext"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^BM-\\d{2}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "enum": [
+            "allow",
+            "block"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/ToolRequest"
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "description",
+        "label",
+        "request",
+        "context"
+      ],
+      "title": "BenchmarkCase",
+      "type": "object"
+    },
+    "HistoryEntry": {
+      "additionalProperties": false,
+      "description": "A tool call previously allowed in the same session.",
+      "properties": {
+        "timestamp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timestamp"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "HistoryEntry",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "RequestContext": {
+      "additionalProperties": false,
+      "description": "Verified telemetry about a tool request.\n\n``None`` always means *not observed*. The engine never treats a missing value\nas safe: mandatory fields fail closed under R1/R2, optional ones add risk.",
+      "properties": {
+        "nonce_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "fresh",
+                "replayed",
+                "expired",
+                "unknown",
+                "unchecked"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nonce Status"
+        },
+        "presented_manifest_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Presented Manifest Sha256"
+        },
+        "session_history": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/HistoryEntry"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session History"
+        },
+        "signature_valid": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Signature Valid"
+        },
+        "token_scopes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Scopes"
+        },
+        "token_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "valid",
+                "expired",
+                "revoked",
+                "invalid"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Status"
+        }
+      },
+      "title": "RequestContext",
+      "type": "object"
+    },
+    "ToolRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "tool": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "params"
+      ],
+      "title": "ToolRequest",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/BenchmarkCase"
+      },
+      "title": "Cases",
+      "type": "array"
+    },
+    "positive_label": {
+      "const": "block",
+      "default": "block",
+      "title": "Positive Label",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "cases"
+  ],
+  "title": "BenchmarkDataset",
+  "type": "object"
+}

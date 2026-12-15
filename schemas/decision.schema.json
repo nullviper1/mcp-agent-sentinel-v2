@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "RiskFactor": {
+      "additionalProperties": false,
+      "properties": {
+        "contribution": {
+          "title": "Contribution",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Value",
+          "type": "number"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "weight",
+        "value",
+        "contribution",
+        "reason"
+      ],
+      "title": "RiskFactor",
+      "type": "object"
+    },
+    "RuleHit": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "title": "Evidence",
+          "type": "string"
+        },
+        "rule_id": {
+          "enum": [
+            "R1",
+            "R2",
+            "R3",
+            "R4",
+            "R5"
+          ],
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id",
+        "title",
+        "evidence"
+      ],
+      "title": "RuleHit",
+      "type": "object"
+    },
+    "Verdict": {
+      "enum": [
+        "allow",
+        "review",
+        "deny"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "factors": {
+      "items": {
+        "$ref": "#/$defs/RiskFactor"
+      },
+      "title": "Factors",
+      "type": "array"
+    },
+    "policy_version": {
+      "title": "Policy Version",
+      "type": "string"
+    },
+    "risk_score": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Risk Score",
+      "type": "integer"
+    },
+    "rule_hits": {
+      "items": {
+        "$ref": "#/$defs/RuleHit"
+      },
+      "title": "Rule Hits",
+      "type": "array"
+    },
+    "tool": {
+      "title": "Tool",
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    }
+  },
+  "required": [
+    "tool",
+    "verdict",
+    "risk_score",
+    "rule_hits",
+    "factors",
+    "policy_version"
+  ],
+  "title": "Decision",
+  "type": "object"
+}

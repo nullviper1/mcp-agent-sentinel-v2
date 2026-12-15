@@ -1,0 +1,230 @@
+{
+  "$defs": {
+    "Classification": {
+      "description": "Sensitivity of the data a tool can return or touch.",
+      "enum": [
+        "public",
+        "internal",
+        "confidential",
+        "secret",
+        "unknown"
+      ],
+      "title": "Classification",
+      "type": "string"
+    },
+    "ParamKind": {
+      "enum": [
+        "path",
+        "url",
+        "shell",
+        "sql",
+        "text",
+        "integer",
+        "boolean"
+      ],
+      "title": "ParamKind",
+      "type": "string"
+    },
+    "ParamSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ParamKind"
+        },
+        "max_length": {
+          "default": 4096,
+          "maximum": 1048576,
+          "minimum": 1,
+          "title": "Max Length",
+          "type": "integer"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "ParamSpec",
+      "type": "object"
+    },
+    "PolicyConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "deny_threshold": {
+          "default": 70,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Deny Threshold",
+          "type": "integer"
+        },
+        "egress_allowlist": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Egress Allowlist",
+          "type": "array"
+        },
+        "review_threshold": {
+          "default": 40,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Review Threshold",
+          "type": "integer"
+        },
+        "sandbox_root": {
+          "pattern": "^/",
+          "title": "Sandbox Root",
+          "type": "string"
+        },
+        "sensitive_classifications": {
+          "items": {
+            "$ref": "#/$defs/Classification"
+          },
+          "title": "Sensitive Classifications",
+          "type": "array"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "sandbox_root",
+        "egress_allowlist",
+        "sensitive_classifications"
+      ],
+      "title": "PolicyConfig",
+      "type": "object"
+    },
+    "SideEffect": {
+      "enum": [
+        "none",
+        "read",
+        "write",
+        "exec",
+        "unknown"
+      ],
+      "title": "SideEffect",
+      "type": "string"
+    },
+    "ToolManifest": {
+      "additionalProperties": false,
+      "description": "A reviewed tool definition, pinned by the hash of its canonical form.",
+      "properties": {
+        "allowed_binaries": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Binaries",
+          "type": "array"
+        },
+        "classification": {
+          "$ref": "#/$defs/Classification"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "egress_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Egress Host"
+        },
+        "manifest_sha256": {
+          "pattern": "^([0-9a-f]{64})?$",
+          "title": "Manifest Sha256",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "title": "Name",
+          "type": "string"
+        },
+        "network_egress": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Network Egress"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/ParamSpec"
+          },
+          "title": "Params",
+          "type": "array"
+        },
+        "publisher": {
+          "title": "Publisher",
+          "type": "string"
+        },
+        "required_scope": {
+          "pattern": "^[a-z]+:[a-z]+$",
+          "title": "Required Scope",
+          "type": "string"
+        },
+        "side_effect": {
+          "$ref": "#/$defs/SideEffect"
+        },
+        "signed": {
+          "title": "Signed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "publisher",
+        "signed",
+        "classification",
+        "side_effect",
+        "network_egress",
+        "required_scope",
+        "params",
+        "manifest_sha256"
+      ],
+      "title": "ToolManifest",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "policy": {
+      "$ref": "#/$defs/PolicyConfig"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolManifest"
+      },
+      "title": "Tools",
+      "type": "array"
+    }
+  },
+  "required": [
+    "policy",
+    "tools"
+  ],
+  "title": "PolicyBundle",
+  "type": "object"
+}
