@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - name: Contract checks (manifest pins, JSON schemas)
+        run: |
+          python scripts/pin_manifests.py --check
+          python scripts/export_schemas.py --check
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]" pip-audit
+      - name: Bandit (SAST)
+        run: bandit -c pyproject.toml -r app engine scripts
+      - name: pip-audit (dependency CVEs)
+        run: pip-audit --skip-editable
+
+  test:
+    name: Tests & benchmark (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: pytest
+        run: pytest --cov=app --cov=engine --cov-report=term-missing --cov-fail-under=95
+      - name: Benchmark quality gate
+        run: python scripts/evaluate.py --min-f1 0.95 --json reports/benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-py${{ matrix.python-version }}
+          path: reports/benchmark.json
+
+  docker:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t mcp-agent-sentinel:ci .
+      - name: Run container and probe /healthz
+        run: |
+          KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+          docker run -d --name sentinel --read-only --tmpfs /tmp --cap-drop ALL \
+            -e SENTINEL_BOOTSTRAP_ADMIN_KEY="$KEY" -v sentinel-data:/data \
+            -p 8000:8000 mcp-agent-sentinel:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs sentinel
+          exit 1

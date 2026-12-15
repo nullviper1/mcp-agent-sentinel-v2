@@ -1,0 +1,24 @@
+services:
+  sentinel:
+    build: .
+    image: mcp-agent-sentinel:local
+    # Bind to loopback only; put a TLS-terminating reverse proxy in front for real use.
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      SENTINEL_BOOTSTRAP_ADMIN_KEY: ${SENTINEL_BOOTSTRAP_ADMIN_KEY:?set SENTINEL_BOOTSTRAP_ADMIN_KEY in .env}
+      SENTINEL_TOKEN_TTL_SECONDS: "30"
+      SENTINEL_NONCE_TTL_SECONDS: "60"
+    volumes:
+      - sentinel-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  sentinel-data:
