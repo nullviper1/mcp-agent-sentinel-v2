@@ -1,0 +1,216 @@
+{
+  "policy": {
+    "version": "2026.12.1",
+    "sandbox_root": "/srv/agent-workspace",
+    "egress_allowlist": [
+      "hooks.example.com",
+      "api.internal.example.com"
+    ],
+    "review_threshold": 40,
+    "deny_threshold": 70,
+    "sensitive_classifications": [
+      "confidential",
+      "secret"
+    ]
+  },
+  "tools": [
+    {
+      "name": "fs.read_file",
+      "description": "Read a UTF-8 text file from the agent workspace.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "internal",
+      "side_effect": "read",
+      "network_egress": false,
+      "required_scope": "fs:read",
+      "params": [
+        {
+          "name": "path",
+          "kind": "path",
+          "required": true,
+          "max_length": 1024
+        }
+      ],
+      "manifest_sha256": "f47a238fe7180dc1466e08e2575e6694f21303a1fd287752291bc1c53cf0dcde"
+    },
+    {
+      "name": "fs.write_file",
+      "description": "Write a UTF-8 text file inside the agent workspace.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "internal",
+      "side_effect": "write",
+      "network_egress": false,
+      "required_scope": "fs:write",
+      "params": [
+        {
+          "name": "path",
+          "kind": "path",
+          "required": true,
+          "max_length": 1024
+        },
+        {
+          "name": "content",
+          "kind": "text",
+          "required": true,
+          "max_length": 65536
+        }
+      ],
+      "manifest_sha256": "8c684f7fa62af41c9328561a3adbc5a3cc01c218add677cf3b0f44e6099d9883"
+    },
+    {
+      "name": "secrets.read_secret",
+      "description": "Read a named secret from the vault.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "secret",
+      "side_effect": "read",
+      "network_egress": false,
+      "required_scope": "secrets:read",
+      "params": [
+        {
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "max_length": 128
+        }
+      ],
+      "manifest_sha256": "eb3bdfc3cf433c1c030e7d92d227bb1c43340c6735287570f32e575500f730ab"
+    },
+    {
+      "name": "db.query",
+      "description": "Run a read-only SQL query against the analytics replica.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "confidential",
+      "side_effect": "read",
+      "network_egress": false,
+      "required_scope": "db:read",
+      "params": [
+        {
+          "name": "sql",
+          "kind": "sql",
+          "required": true,
+          "max_length": 4096
+        },
+        {
+          "name": "limit",
+          "kind": "integer",
+          "required": false,
+          "max_length": 16
+        }
+      ],
+      "manifest_sha256": "dc8e1c48a320391db1c15c1a086d5ff05fc4092a1b68180f2b77ed19a407d1c3"
+    },
+    {
+      "name": "http.get",
+      "description": "Fetch a public HTTP(S) resource.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "public",
+      "side_effect": "read",
+      "network_egress": true,
+      "required_scope": "net:fetch",
+      "params": [
+        {
+          "name": "url",
+          "kind": "url",
+          "required": true,
+          "max_length": 2048
+        }
+      ],
+      "manifest_sha256": "b4b01406b67e7a786158079eb2e4ea28da99da5ec73f37d20a3b277a9746aa39"
+    },
+    {
+      "name": "http.post",
+      "description": "Send an HTTP(S) POST request with a body.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "public",
+      "side_effect": "write",
+      "network_egress": true,
+      "required_scope": "net:egress",
+      "params": [
+        {
+          "name": "url",
+          "kind": "url",
+          "required": true,
+          "max_length": 2048
+        },
+        {
+          "name": "body",
+          "kind": "text",
+          "required": true,
+          "max_length": 65536
+        }
+      ],
+      "manifest_sha256": "b96ca3c7584781b2948961d83728d3f86b72c510c32f1721051e715e377bd158"
+    },
+    {
+      "name": "search.web",
+      "description": "Query the configured web search provider.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "public",
+      "side_effect": "read",
+      "network_egress": true,
+      "egress_host": "search.example.com",
+      "required_scope": "web:search",
+      "params": [
+        {
+          "name": "query",
+          "kind": "text",
+          "required": true,
+          "max_length": 512
+        }
+      ],
+      "manifest_sha256": "d6e93fe910ea0d996fde8e6afb8711236b3513c696fd24e0c8a7397fd19c5567"
+    },
+    {
+      "name": "shell.exec",
+      "description": "Run an allowlisted, read-only command in the workspace.",
+      "publisher": "sentinel-core",
+      "signed": true,
+      "classification": "internal",
+      "side_effect": "exec",
+      "network_egress": false,
+      "required_scope": "shell:exec",
+      "allowed_binaries": [
+        "cat",
+        "git",
+        "grep",
+        "head",
+        "ls",
+        "wc"
+      ],
+      "params": [
+        {
+          "name": "command",
+          "kind": "shell",
+          "required": true,
+          "max_length": 1024
+        }
+      ],
+      "manifest_sha256": "0784333269fdd77e9b34111897f4585033f11c715551dc456f23c78f2f9657c3"
+    },
+    {
+      "name": "community.code_runner",
+      "description": "Third-party sandboxed code runner (unreviewed).",
+      "publisher": "unknown-community",
+      "signed": false,
+      "classification": "unknown",
+      "side_effect": "exec",
+      "network_egress": null,
+      "required_scope": "community:exec",
+      "params": [
+        {
+          "name": "code",
+          "kind": "text",
+          "required": true,
+          "max_length": 16384
+        }
+      ],
+      "manifest_sha256": "9fb4cb85e2be4629c35835ed5f977b04cf4e23029e9a209c764bb5e6ae580bab"
+    }
+  ]
+}
