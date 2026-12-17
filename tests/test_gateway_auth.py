@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
+
+import httpx
+import pytest
+from pydantic import ValidationError
 
 from app.client import SignedAgent
 from app.crypto import generate_keypair
@@ -30,6 +35,24 @@ def test_full_flow_allows_signed_fresh_scoped_call(gateway: Gateway, agent: Sign
     assert body["decision"]["rule_hits"] == []
     assert body["audit_seq"] > 0
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_invalid_session_response_preserves_current_session(gateway: Gateway) -> None:
+    signed = gateway.register_agent("agent-session")
+    current = signed.open_session()
+    assert isinstance(current, str)
+    assert current == signed.session_id
+    malformed = httpx.Response(
+        201,
+        request=httpx.Request("POST", "https://gateway.example/v1/sessions"),
+        json={"agent_id": signed.agent_id, "session_id": 42},
+    )
+    with (
+        patch.object(signed, "signed_post", return_value=malformed),
+        pytest.raises(ValidationError),
+    ):
+        signed.open_session()
+    assert signed.session_id == current
 
 
 def test_capability_token_is_high_entropy_and_short_lived(gateway: Gateway) -> None:

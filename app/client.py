@@ -13,6 +13,7 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.crypto import canonical_message, sign_message
+from app.schemas import SessionResponse
 
 
 @dataclass
@@ -70,8 +71,9 @@ class SignedAgent:
     def open_session(self) -> str:
         response = self.signed_post("/v1/sessions", {})
         response.raise_for_status()
-        self.session_id = response.json()["session_id"]
-        return self.session_id
+        session = SessionResponse.model_validate(response.json())
+        self.session_id = session.session_id
+        return session.session_id
 
     def request_capability(self, scopes: list[str]) -> httpx.Response:
         response = self.signed_post(
