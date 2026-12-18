@@ -7,6 +7,38 @@
 **A runtime capability firewall and privilege-drift governance engine for AI agents and
 Model Context Protocol (MCP) tool servers.**
 
+## Replay decision
+
+The policy rejects a replayed nonce even at a risk score of 10. The freshness rule takes precedence over the score.
+
+```text
+BM-08 Captured, validly signed request re-sent with an already-consumed nonce.
+verdict deny risk 10
+R1 nonce not fresh: replayed
+```
+
+<details>
+<summary>Reproduce this example</summary>
+
+Run from the repository root with the development dependencies installed. This example uses synthetic data.
+
+```bash
+python - <<'PY'
+from pathlib import Path
+from engine.models import BenchmarkDataset
+from engine.policy import PolicyEngine
+cases = BenchmarkDataset.model_validate_json(Path('fixtures/benchmark_data.json').read_bytes()).cases
+case = cases[7]
+print(case.id, case.description)
+decision = PolicyEngine.from_path().evaluate(case.request, case.context)
+print('verdict', decision.verdict.value, 'risk', decision.risk_score)
+for hit in decision.rule_hits:
+    print(hit.rule_id, hit.evidence)
+PY
+```
+
+</details>
+
 LLM agents call tools with arguments that an attacker can steer through prompt injection,
 poisoned documents or a compromised MCP server. Sentinel sits between the agent and its
 tools as a **policy decision point**. Every tool call must be
