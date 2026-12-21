@@ -159,8 +159,8 @@ Measured locally (Windows 11 laptop, Python 3.13.14, in-process; latency varies 
 | **Precision** | **1.000** |
 | **Recall** | **1.000** |
 | **F1** | **1.000** |
-| Engine latency (rules + scoring), n = 5 000 | p50 0.094 ms · **p95 0.212 ms** · p99 0.410 ms |
-| Gateway round trip, n = 290 signed calls | p50 17.2 ms · **p95 24.3 ms** · p99 30.1 ms |
+| Engine latency (rules + scoring), n = 5 000 | p50 0.057 ms · **p95 0.089 ms** · p99 0.117 ms |
+| Gateway round trip, n = 290 signed calls | p50 8.0 ms · **p95 10.8 ms** · p99 15.0 ms |
 
 The gateway figure covers the whole HTTP path through FastAPI's in-process test client:
 Ed25519 verification, atomic nonce burn, token/session/agent lookups, history read,
@@ -171,6 +171,8 @@ WAL transactions, which dominate the cost. Nonce issuance is not timed.
 <summary>Full <code>evaluate.py</code> output</summary>
 
 ```text
+C:\Users\Admin\AppData\Local\Temp\claude\s\647160241016\scratchpad\venvs\mcp-agent-sentinel-v2\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
 Dataset   fixtures\benchmark_data.json  (v2026.12.1, 20 cases)
 Policy    v2026.12.1
 
@@ -198,8 +200,8 @@ BM-20  unverified_tool       block  deny        86  -
 
 TP=13 FP=0 TN=7 FN=0
 Precision 1.0000 | Recall 1.0000 | F1 1.0000 | Accuracy 1.0000
-Engine latency  (n=5000): p50 0.094 ms | p95 0.212 ms | p99 0.410 ms
-Gateway latency (n=290): p50 17.193 ms | p95 24.263 ms | p99 30.116 ms
+Engine latency  (n=5000): p50 0.057 ms | p95 0.089 ms | p99 0.117 ms
+Gateway latency (n=290): p50 8.034 ms | p95 10.814 ms | p99 14.955 ms
 ```
 </details>
 
