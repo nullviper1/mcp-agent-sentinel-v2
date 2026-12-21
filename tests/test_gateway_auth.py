@@ -205,12 +205,32 @@ def test_invalid_signature_does_not_burn_nonce(gateway: Gateway, agent: SignedAg
     assert agent.invoke("fs.read_file", SAFE_READ, nonce=nonce).status_code == 200
 
 
-def test_outstanding_nonce_cap(gateway: Gateway) -> None:
-    signed = gateway.register_agent("agent-nonce-flood")
-    for _ in range(32):
-        signed.fetch_nonce()
-    response = gateway.client.post("/v1/nonces", json={"agent_id": "agent-nonce-flood"})
-    assert response.status_code == 429
+def test_anonymous_nonce_flood_cannot_lock_out_an_agent(
+    gateway: Gateway, agent: SignedAgent
+) -> None:
+    mine = agent.fetch_nonce()
+    for _ in range(100):
+        flood = gateway.client.post("/v1/nonces", json={"agent_id": agent.agent_id})
+        assert flood.status_code == 200
+    assert agent.invoke("fs.read_file", SAFE_READ, nonce=mine).status_code == 200
+    assert agent.invoke("fs.read_file", SAFE_READ).status_code == 200
+
+
+def test_tampered_nonce_is_unknown(gateway: Gateway, agent: SignedAgent) -> None:
+    nonce = agent.fetch_nonce()
+    tampered = ("B" if nonce[0] == "A" else "A") + nonce[1:]
+    response = agent.invoke("fs.read_file", SAFE_READ, nonce=tampered)
+    assert "R1: nonce not fresh: unknown" in rule_evidence(response.json())
+
+
+def test_reencoded_nonce_cannot_be_replayed(gateway: Gateway, agent: SignedAgent) -> None:
+    nonce = agent.fetch_nonce()
+    assert agent.invoke("fs.read_file", SAFE_READ, nonce=nonce).status_code == 200
+    # 56 bytes encode to 75 characters; the last one has two unused bits.
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    twin = nonce[:-1] + alphabet[alphabet.index(nonce[-1]) ^ 1]
+    response = agent.invoke("fs.read_file", SAFE_READ, nonce=twin)
+    assert "R1: nonce not fresh: replayed" in rule_evidence(response.json())
 
 
 def test_nonce_for_unknown_agent_is_refused(gateway: Gateway) -> None:

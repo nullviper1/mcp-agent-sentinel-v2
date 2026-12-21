@@ -6,8 +6,13 @@ SHA-256. The audit log is an append-only hash chain so tampering is detectable.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
+import struct
 import threading
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -63,6 +68,11 @@ CREATE TABLE IF NOT EXISTS call_history (
     ts         REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_history_session ON call_history (session_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions (agent_id);
+CREATE TABLE IF NOT EXISTS server_keys (
+    name TEXT PRIMARY KEY,
+    key  BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
     seq        INTEGER PRIMARY KEY AUTOINCREMENT,
     ts         REAL NOT NULL,
@@ -150,6 +160,13 @@ class Store:
         if db_path != ":memory:":
             self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(_SCHEMA)
+        self._conn.execute(
+            "INSERT OR IGNORE INTO server_keys (name, key) VALUES ('nonce', ?)",
+            (secrets.token_bytes(32),),
+        )
+        self._nonce_key: bytes = self._conn.execute(
+            "SELECT key FROM server_keys WHERE name = 'nonce'"
+        ).fetchone()["key"]
 
     def close(self) -> None:
         with self._lock:
@@ -223,7 +240,6 @@ class Store:
                 (now, agent_id),
             )
             cur.execute("UPDATE capability_tokens SET revoked = 1 WHERE agent_id = ?", (agent_id,))
-            cur.execute("DELETE FROM nonces WHERE agent_id = ? AND used_at IS NULL", (agent_id,))
         return changed
 
     # ---------------------------------------------------------------- sessions
@@ -303,44 +319,44 @@ class Store:
 
     # ------------------------------------------------------------------ nonces
 
-    def issue_nonce(
-        self, agent_id: str, now: float, ttl: int, max_outstanding: int
-    ) -> tuple[str, float] | None:
-        """Issue a single-use nonce, or ``None`` if the agent has too many outstanding."""
-        nonce = new_secret()
-        with self._tx() as cur:
-            cur.execute("DELETE FROM nonces WHERE expires_at <= ?", (now - 3600,))
-            outstanding = cur.execute(
-                "SELECT COUNT(*) FROM nonces WHERE agent_id = ? AND used_at IS NULL "
-                "AND expires_at > ?",
-                (agent_id, now),
-            ).fetchone()[0]
-            if outstanding >= max_outstanding:
-                return None
-            cur.execute(
-                "INSERT INTO nonces (nonce, agent_id, issued_at, expires_at) VALUES (?, ?, ?, ?)",
-                (nonce, agent_id, now, now + ttl),
-            )
-        return nonce, now + ttl
+    def _nonce_mac(self, agent_id: str, body: bytes) -> bytes:
+        return hmac.new(
+            self._nonce_key, agent_id.encode() + b"\x00" + body, hashlib.sha256
+        ).digest()
+
+    def issue_nonce(self, agent_id: str, now: float, ttl: int) -> tuple[str, float]:
+        """Issue a short-lived nonce bound to ``agent_id``.
+
+        Nothing is stored: the nonce carries its expiry under a server MAC. Issuing
+        is unauthenticated, so there must be no per-agent quota for a stranger to fill.
+        """
+        expires_at = now + ttl
+        body = secrets.token_bytes(16) + struct.pack(">d", expires_at)
+        nonce = base64.urlsafe_b64encode(body + self._nonce_mac(agent_id, body))
+        return nonce.decode().rstrip("="), expires_at
 
     def consume_nonce(self, agent_id: str, nonce: str, now: float) -> NonceStatus:
         """Atomically mark a nonce used. Exactly one caller can ever see ``fresh``."""
-        with self._tx() as cur:
-            cur.execute(
-                "UPDATE nonces SET used_at = ? WHERE nonce = ? AND agent_id = ? "
-                "AND used_at IS NULL AND expires_at > ?",
-                (now, nonce, agent_id, now),
-            )
-            if cur.rowcount == 1:
-                return "fresh"
-            row = cur.execute(
-                "SELECT agent_id, used_at FROM nonces WHERE nonce = ?", (nonce,)
-            ).fetchone()
-        if row is None or row["agent_id"] != agent_id:
+        try:
+            raw = base64.urlsafe_b64decode(nonce + "=" * (-len(nonce) % 4))
+        except ValueError:
             return "unknown"
-        if row["used_at"] is not None:
-            return "replayed"
-        return "expired"
+        body, mac = raw[:24], raw[24:]
+        if len(body) != 24 or not hmac.compare_digest(mac, self._nonce_mac(agent_id, body)):
+            return "unknown"
+        expires_at = struct.unpack(">d", body[16:])[0]
+        if expires_at <= now:
+            return "expired"
+        # Keyed on the MAC-covered bytes, so re-encoding a used nonce cannot revive it.
+        key = sha256_hex(body)
+        with self._tx() as cur:
+            cur.execute("DELETE FROM nonces WHERE expires_at <= ?", (now - 3600,))
+            cur.execute(
+                "INSERT OR IGNORE INTO nonces (nonce, agent_id, issued_at, expires_at, used_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (key, agent_id, now, expires_at, now),
+            )
+            return "fresh" if cur.rowcount == 1 else "replayed"
 
     # ----------------------------------------------------------------- history
 
@@ -351,11 +367,14 @@ class Store:
                 (session_id, tool, now),
             )
 
-    def session_history(self, session_id: str) -> list[tuple[str, float]]:
+    def agent_history(self, agent_id: str, since: float) -> list[tuple[str, float]]:
+        """Allowed calls by this agent across *all* its sessions, oldest first."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT tool, ts FROM call_history WHERE session_id = ? ORDER BY id",
-                (session_id,),
+                "SELECT h.tool, h.ts FROM call_history AS h "
+                "JOIN sessions AS s ON s.session_id = h.session_id "
+                "WHERE s.agent_id = ? AND h.ts > ? ORDER BY h.id",
+                (agent_id, since),
             ).fetchall()
         return [(row["tool"], row["ts"]) for row in rows]
 

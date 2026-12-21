@@ -57,7 +57,7 @@ Every decision is written to a hash-chained, tamper-evident SQLite audit log.
 
 | Attack | Example | Control | Where |
 |---|---|---|---|
-| Replay of a captured request | re-sending a signed `fs.read_file` | Server-issued single-use nonce, burned atomically **after** signature verification | `app/store.py::consume_nonce`, rule **R1** |
+| Replay of a captured request | re-sending a signed `fs.read_file` | Server-signed, short-lived, single-use nonce, burned atomically **after** signature verification | `app/store.py::consume_nonce`, rule **R1** |
 | Forged / tampered request | body swapped in transit | Ed25519 over method, path, agent, nonce, `sha256(body)` and `sha256(token)` | `app/crypto.py`, **R1** |
 | Expired capability reuse | token used after 30 s | `secrets.token_urlsafe(32)` token with a hard TTL, checked server-side on every call | `app/security.py::resolve_capability`, **R1** |
 | Use after revocation | compromised session keeps working | Token, session and agent status re-read from SQLite on **every** call, with no cache | **R1** |
@@ -65,7 +65,7 @@ Every decision is written to a hash-chained, tamper-evident SQLite audit log.
 | Path traversal | `../../etc/passwd`, `%252e%252e/`, `C:\`, `\\share` | Iterative percent-decoding, normalisation, sandbox-prefix check | `engine/detectors.py`, **R3** |
 | SSRF | `169.254.169.254`, `2130706433`, `0x7f.1`, `[::ffff:127.0.0.1]`, `user@127.0.0.1` | `inet_aton`-compatible IPv4 parsing, IPv6-mapped unwrapping, scheme + internal-name blocklist | **R3** |
 | Shell / SQL injection | `ls; curl … \| sh`, `' OR '1'='1`, `UNION SELECT`, `git -c core.sshCommand=` | Metacharacter + binary allowlist + dangerous-argument guard; read-only SQL guard | **R3** |
-| Cross-tool exfiltration | `read_secret` → `http_post` to a paste site | Session history from the gateway; sensitive read + egress to a non-allowlisted host is denied | **R4** |
+| Cross-tool exfiltration | `read_secret` → `http_post` to a paste site | Per-agent history from the gateway, across sessions; sensitive read + egress to a non-allowlisted host is denied | **R4** |
 | Tool rug-pull / manifest drift | MCP server edits a tool's description or params after review | Reviewed manifests pinned by SHA-256; a mismatching presented hash is denied | **R5** |
 | Unverified third-party tools | unsigned tool with undeclared egress | Missing or unknown metadata **raises** risk instead of being treated as safe | `engine/scoring.py` |
 
@@ -111,11 +111,11 @@ sequenceDiagram
     participant DB as SQLite
     participant E as Policy engine
     Ag->>G: POST /v1/nonces {agent_id}
-    G->>DB: insert nonce (TTL 60 s)
+    Note over G: MAC over agent id and expiry (60 s), nothing stored
     G-->>Ag: nonce
     Ag->>G: POST /v1/tools/http.post/invoke<br/>X-Agent-Id, X-Nonce, X-Signature, Bearer token
     G->>G: Ed25519 verify(canonical message)
-    G->>DB: UPDATE nonces SET used_at … WHERE used_at IS NULL (atomic)
+    G->>DB: INSERT OR IGNORE used nonce (atomic)
     G->>DB: token / session / agent status (no cache)
     G->>DB: session call history
     G->>E: ToolRequest + RequestContext (verified telemetry)
@@ -135,7 +135,7 @@ audited decision with the exact rule that fired.
 | **R1** | Request integrity & freshness | signature missing/invalid · nonce not `fresh` (replayed, expired, unknown, unchecked, missing) · token not `valid` |
 | **R2** | Capability scope & parameter contract | required scope not granted · scopes unknown (fail closed) · undeclared / missing params · wrong type · over-length |
 | **R3** | Parameter injection | path escapes sandbox · URL reaches non-public address/scheme · shell metacharacters or non-allowlisted binary · SQL tautology, stacked query, comment, `UNION SELECT`, write/DDL, timing functions |
-| **R4** | Cross-tool exfiltration chain | session previously read `confidential`/`secret` data (or an unregistered tool) **and** this tool can egress to a host outside the allowlist |
+| **R4** | Cross-tool exfiltration chain | agent read `confidential`/`secret` data in any session within the last 24 h (or an unregistered tool) **and** this tool can egress to a host outside the allowlist |
 | **R5** | Tool provenance & manifest drift | tool not in the reviewed registry · presented manifest SHA-256 ≠ pinned hash |
 
 Any rule hit means **deny**. With no hits, the risk score decides: `≥ 70` deny,
@@ -231,17 +231,17 @@ Gateway latency (n=290): p50 17.193 ms | p95 24.263 ms | p99 30.116 ms
 
 ```text
 $ pytest --cov=app --cov=engine
-237 passed               coverage: 99% (1128 statements, 15 missed)
+242 passed               coverage: 99% (1138 statements, 17 missed)
 ```
 
 | File | Tests | Covers |
 |---|---:|---|
 | `test_detectors.py` | 100 | path traversal, SSRF encodings, shell and SQL injection, including negative cases that must **pass** |
 | `test_policy_rules.py` | 49 | R1–R5 positive/negative, scoring arithmetic, missing-telemetry penalty, threshold boundaries 39/40/69/70 |
-| `test_gateway_auth.py` | 31 | signatures (tamper, wrong key, path- and token-binding), replay, nonce expiry/agent-binding, token expiry at exactly 30 s vs 29.999 s, cross-session/agent token theft, immediate session and agent revocation |
+| `test_gateway_auth.py` | 34 | signatures (tamper, wrong key, path- and token-binding), replay, nonce flood/tamper/expiry/agent-binding, token expiry at exactly 30 s vs 29.999 s, cross-session/agent token theft, immediate session and agent revocation |
 | `test_benchmark.py` | 29 | every fixture case, metrics math, the `evaluate.py` quality gate, schema and manifest-pin sync |
 | `test_admin_audit.py` | 21 | RBAC (admin vs auditor vs anonymous), audit-chain tamper and deletion detection, no raw secrets in DB or logs, persistence across restart, config validation |
-| `test_gateway_policy.py` | 7 | exfil chain from stored history, review path (202), denied calls kept out of history, drift and injection through HTTP |
+| `test_gateway_policy.py` | 9 | exfil chain across sessions and its time window, review path (202), denied calls kept out of history, drift and injection through HTTP |
 
 Static analysis: `ruff check` ✔ · `ruff format --check` ✔ · `mypy --strict` ✔ (29 files) ·
 `bandit` ✔ (0 issues).
@@ -252,7 +252,7 @@ Static analysis: `ruff check` ✔ · `ruff format --check` ✔ · `mypy --strict
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
-pytest                                   # 237 tests
+pytest                                   # 242 tests
 python scripts/evaluate.py               # metrics + latency
 python scripts/evaluate.py --json reports/benchmark.json --min-f1 0.95   # CI gate
 ```
@@ -290,12 +290,12 @@ print(r.status_code, r.json()["decision"])  # 200, verdict + factors + rule hits
 
 | Method & path | Auth | Purpose |
 |---|---|---|
-| `POST /v1/nonces` | none (active agent id) | issue single-use nonce; 429 past 32 outstanding |
+| `POST /v1/nonces` | none (active agent id) | issue a single-use nonce; stateless, so nothing to exhaust |
 | `POST /v1/sessions` | signed | open a session |
 | `POST /v1/capabilities` | signed | mint scoped 30 s token (scopes ⊆ agent's grant) |
 | `POST /v1/tools/{tool}/invoke` | signed + bearer token | policy decision: 200 allow / 202 review / 403 deny |
 | `POST /admin/agents` | admin | register agent public key + allowed scopes |
-| `POST /admin/agents/{id}/revoke` | admin | revoke agent, its sessions, tokens and pending nonces |
+| `POST /admin/agents/{id}/revoke` | admin | revoke agent, its sessions and tokens |
 | `POST /admin/sessions/{id}/revoke` | admin | revoke session and its tokens |
 | `POST /admin/principals` | admin | create admin/auditor API key (shown once) |
 | `GET /admin/audit` | admin, auditor | read audit log |
@@ -313,8 +313,12 @@ MCP server presented, which R5 compares against the reviewed pin.
 
 ## Design decisions
 
-- **Verify the signature before burning the nonce.** Otherwise anyone who knows an
-  agent id could exhaust its nonces. A test covers this.
+- **Verify the signature before burning the nonce.** Otherwise anyone who saw a nonce
+  could burn it. A test covers this.
+- **Stateless nonce issuance.** The endpoint is unauthenticated, so a per-agent cap would
+  let anyone who knows an agent id lock that agent out. Only used nonces are stored.
+- **Exfiltration history follows the agent.** A new session does not reset it. The window
+  is `SENTINEL_HISTORY_WINDOW_SECONDS` (default 24 h); a read older than that is forgotten.
 - **No token cache.** Revocation must be immediate, so token, session and agent state are
   read on every call. One indexed SQLite lookup costs far less than the window a cache
   would open.
@@ -337,7 +341,7 @@ MCP server presented, which R5 compares against the reviewed pin.
 - **SQL and shell guards are heuristic.** They are defence in depth. The real fix is
   parameterised queries and `execve`-style argument arrays in the tool itself.
 - **Single SQLite connection behind a lock.** Fine for one replica. Multi-replica
-  deployments need Postgres, with `SELECT … FOR UPDATE SKIP LOCKED` semantics for nonces.
+  deployments need Postgres, with a unique constraint on used nonces.
 - **Benchmark size.** 20 hand-written cases. Next step: replay real MCP traffic and
   public prompt-injection corpora to measure false-positive rates.
 
@@ -349,7 +353,7 @@ engine/     models (Pydantic v2), detectors, rules R1–R5, scoring, metrics, po
 fixtures/   benchmark_data.json (20 labeled cases)
 schemas/    JSON Schemas generated from the Pydantic models
 scripts/    evaluate.py · pin_manifests.py · export_schemas.py
-tests/      237 pytest tests
+tests/      242 pytest tests
 .github/    CI: ruff, mypy, bandit, pip-audit, pytest (3.12 + 3.13), benchmark gate, Docker smoke test
 ```
 

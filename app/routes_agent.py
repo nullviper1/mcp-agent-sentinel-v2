@@ -68,15 +68,9 @@ def issue_nonce(payload: NonceRequest, state: StateDep) -> NonceResponse:
     agent = state.store.get_agent(payload.agent_id)
     if agent is None or agent.status != "active":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "agent not eligible")
-    issued = state.store.issue_nonce(
-        payload.agent_id,
-        state.clock(),
-        state.settings.nonce_ttl_seconds,
-        state.settings.max_outstanding_nonces,
+    nonce, expires_at = state.store.issue_nonce(
+        payload.agent_id, state.clock(), state.settings.nonce_ttl_seconds
     )
-    if issued is None:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too many outstanding nonces")
-    nonce, expires_at = issued
     return NonceResponse(nonce=nonce, expires_at=expires_at)
 
 
@@ -173,11 +167,13 @@ async def invoke_tool(
     token = resolve_capability(state, bearer, check.agent_id, payload.session_id)
 
     history: list[HistoryEntry] = []
-    session = state.store.get_session(payload.session_id)
-    if session is not None and session.agent_id == check.agent_id:
+    # Per agent, not per session: opening a new session must not forget a sensitive read.
+    # Only for authenticated callers, because rule evidence names what was read.
+    if check.authenticated and check.agent_id is not None:
+        since = state.clock() - state.settings.history_window_seconds
         history = [
             HistoryEntry(tool=tool, timestamp=ts)
-            for tool, ts in state.store.session_history(session.session_id)
+            for tool, ts in state.store.agent_history(check.agent_id, since)
         ]
 
     presented = request.headers.get("x-tool-manifest-sha256")

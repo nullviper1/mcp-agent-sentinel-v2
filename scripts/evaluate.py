@@ -83,7 +83,6 @@ def gateway_latency_ms(requests: int) -> list[float]:
             db_path=str(Path(tmp) / "bench.db"),
             bootstrap_admin_key=admin_key,
             token_ttl_seconds=300,
-            max_outstanding_nonces=requests + 1,
         )
         with TestClient(create_app(settings)) as client:
             private_key, public_key = generate_keypair()
