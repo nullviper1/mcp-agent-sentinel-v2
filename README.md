@@ -150,7 +150,7 @@ attacks across replay, expiry, forgery, traversal, SSRF, shell/SQL injection,
 exfiltration, privilege escalation, manifest drift and unverified tools.
 Positive class = `block` (verdict `deny` or `review`).
 
-Measured locally (Windows 11 laptop, Python 3.13.14, in-process; latency varies about ±20% between runs):
+Measured locally (Windows 11 laptop, Python 3.13.14, in-process; latency varies widely with machine load, gateway p95 was 11 to 18 ms across four runs):
 
 | Metric | Value |
 |---|---|
